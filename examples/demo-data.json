@@ -1,0 +1,27 @@
+{
+  "network": "192.0.2.0/24",
+  "gateway": "192.0.2.1",
+  "devices": [
+    {
+      "name": "Demo Gateway",
+      "ip": "192.0.2.1",
+      "mac": "02:00:00:00:00:01",
+      "manufacturer": "Fictional Networks",
+      "category": "Network"
+    },
+    {
+      "name": "Demo Workstation",
+      "ip": "192.0.2.20",
+      "mac": "02:00:00:00:00:20",
+      "manufacturer": "Example Computing",
+      "category": "Computer"
+    },
+    {
+      "name": "Demo Camera",
+      "ip": "192.0.2.40",
+      "mac": "02:00:00:00:00:40",
+      "manufacturer": "Example Devices",
+      "category": "Camera"
+    }
+  ]
+}

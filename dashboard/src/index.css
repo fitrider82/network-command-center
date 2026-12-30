@@ -1,0 +1,335 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #0b1220;
+  color: #e2e8f0;
+  font-family: 'Segoe UI', sans-serif;
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.sidebar {
+  background: #101a29;
+  border-right: 1px solid #263244;
+  padding: 24px 18px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+.brand {
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 32px;
+}
+
+.brand small {
+  display: block;
+  font-size: 12px;
+  margin-top: 5px;
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.sidebar nav a {
+  color: #94a3b8;
+  text-decoration: none;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.sidebar nav a:hover,
+.sidebar nav a.active {
+  color: #38bdf8;
+  background: #172b40;
+}
+
+.main-content {
+  min-width: 0;
+  padding: 28px;
+}
+
+.page-heading {
+  margin: 0 0 24px;
+}
+
+h1, h2, h3, p {
+  margin-top: 0;
+}
+
+.page-heading p,
+.panel p,
+.device-card p,
+footer {
+  color: #94a3b8;
+}
+
+.metrics,
+.device-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, 220px), 1fr)
+  );
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.device-grid {
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, 320px), 1fr)
+  );
+}
+
+.metric,
+.panel,
+.device-card {
+  background: #111c2e;
+  border: 1px solid #263244;
+  border-radius: 12px;
+  padding: 20px;
+  min-width: 0;
+}
+
+.metric p {
+  color: #94a3b8;
+  margin: 14px 0 8px;
+}
+
+.metric h2 {
+  font-size: 30px;
+  margin-bottom: 0;
+}
+
+.metric small {
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+.layer {
+  font-size: 12px;
+  color: #38bdf8;
+}
+
+.panel {
+  margin-bottom: 24px;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: 1fr minmax(150px, 0.4fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+input:not([type="checkbox"]),
+select {
+  background: #0b1220;
+  color: #e2e8f0;
+  border: 1px solid #263244;
+  border-radius: 8px;
+  padding: 12px;
+  width: 100%;
+  font: inherit;
+}
+
+button,
+.button {
+  display: inline-block;
+  background: #172b40;
+  color: #38bdf8;
+  border: 1px solid #315c7c;
+  padding: 9px 13px;
+  border-radius: 7px;
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.device-card-heading,
+.device-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.device-card h3 {
+  margin-bottom: 5px;
+}
+
+.category,
+.status {
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 5px 8px;
+  display: inline-block;
+}
+
+.category,
+.neutral {
+  background: #263244;
+  color: #cbd5e1;
+}
+
+.success {
+  background: #10352c;
+  color: #34d399;
+}
+
+.danger {
+  background: #381e28;
+  color: #f87171;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) 1.5fr;
+  gap: 12px;
+  font-size: 13px;
+  margin: 22px 0;
+}
+
+dt {
+  color: #94a3b8;
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.monitor-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.monitor-toggle input {
+  accent-color: #38bdf8;
+  width: 18px;
+  height: 18px;
+}
+
+.edit-form {
+  margin-top: 24px;
+  border-top: 1px solid #263244;
+  padding-top: 20px;
+}
+
+.edit-form label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.edit-form input,
+.edit-form select {
+  margin-bottom: 16px;
+}
+
+.back-link {
+  display: inline-block;
+  color: #38bdf8;
+  text-decoration: none;
+  margin-bottom: 20px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 12px;
+  border-bottom: 1px solid #263244;
+  font-size: 13px;
+}
+
+th {
+  color: #94a3b8;
+}
+
+.error {
+  color: #f87171;
+}
+
+footer {
+  font-size: 12px;
+  margin-top: 24px;
+}
+
+.recharts-default-tooltip {
+  color: #111827;
+}
+
+@media (max-width: 900px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    position: static;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid #263244;
+    padding: 16px;
+  }
+
+  .brand {
+    margin-bottom: 14px;
+  }
+
+  .sidebar nav {
+    flex-direction: row;
+    margin-bottom: 12px;
+  }
+
+  .main-content {
+    padding: 18px;
+  }
+}
+
+@media (max-width: 500px) {
+  .filters {
+    grid-template-columns: 1fr;
+  }
+
+  .main-content {
+    padding: 12px;
+  }
+
+  .device-card,
+  .metric,
+  .panel {
+    padding: 16px;
+  }
+}
