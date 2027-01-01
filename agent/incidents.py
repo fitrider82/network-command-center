@@ -2,7 +2,8 @@ import sqlite3
 import json
 from datetime import datetime, timezone
 from contextlib import closing
-from agent.config import DB_PATH
+from agent.config import DB_PATH, HISTORY_AGGREGATION_SECONDS
+from agent.polling import get_polling_intervals, polling_interval
 
 FAILURE_THRESHOLD = 3
 RECOVERY_THRESHOLD = 2
@@ -35,7 +36,7 @@ def initialize_database(conn):
     """)
 
 
-def fresh(rows):
+def fresh(rows, max_age=300, max_span=900):
     if not rows:
         return False
 
@@ -48,7 +49,7 @@ def fresh(rows):
 
     span = (newest - oldest).total_seconds()
 
-    return 0 <= age <= 300 and span <= 900
+    return 0 <= age <= max_age and span <= max_span
 
 
 def evaluate_signal(
@@ -58,7 +59,9 @@ def evaluate_signal(
     layer,
     rows,
     values,
-    device_mac=None
+    device_mac=None,
+    max_age=300,
+    max_span=900
 ):
 
     failures = values[:FAILURE_THRESHOLD]
@@ -67,7 +70,11 @@ def evaluate_signal(
     if (
         len(failures) == FAILURE_THRESHOLD
         and all(value is False for value in failures)
-        and fresh(rows[:FAILURE_THRESHOLD])
+        and fresh(
+            rows[:FAILURE_THRESHOLD],
+            max_age=max_age,
+            max_span=max_span
+        )
     ):
 
         cursor = conn.execute("""
@@ -95,7 +102,11 @@ def evaluate_signal(
     elif (
         len(successes) == RECOVERY_THRESHOLD
         and all(value is True for value in successes)
-        and fresh(rows[:RECOVERY_THRESHOLD])
+        and fresh(
+            rows[:RECOVERY_THRESHOLD],
+            max_age=max_age,
+            max_span=max_span
+        )
     ):
 
         cursor = conn.execute("""
@@ -189,25 +200,33 @@ def evaluate_network(conn):
 
 
 def evaluate_devices(conn):
+    intervals = get_polling_intervals()
     devices = conn.execute("""
-        SELECT mac, ip, name
+        SELECT mac, ip, name, category
         FROM devices
         WHERE monitor_enabled = 1
     """).fetchall()
 
     for device in devices:
+        interval = polling_interval(device["category"], intervals)
 
         rows = conn.execute("""
-            SELECT timestamp, reachable, error, ip
+            SELECT *
             FROM device_checks
             WHERE mac = ?
             ORDER BY timestamp DESC
             LIMIT 3
         """, (device["mac"],)).fetchall()
 
+        # A single missed reply or an unmeasured window is not a failure.
         values = [
             None
-            if row["error"] or row["ip"] != device["ip"]
+            if row["error"]
+            or row["ip"] != device["ip"]
+            or (
+                "status" in row.keys()
+                and row["status"] in ("missed_response", "unknown")
+            )
             else bool(row["reachable"])
             for row in rows
         ]
@@ -219,7 +238,9 @@ def evaluate_devices(conn):
             "L3",
             rows,
             values,
-            device["mac"]
+            device["mac"],
+            max_age=max(HISTORY_AGGREGATION_SECONDS * 5, interval * 4),
+            max_span=max(HISTORY_AGGREGATION_SECONDS * 15, interval * 3)
         )
 
     conn.execute("""
@@ -249,7 +270,6 @@ def main():
             evaluate_network(conn)
             evaluate_devices(conn)
 
-    print("Incident evaluation completed.")
 
 
 if __name__ == "__main__":

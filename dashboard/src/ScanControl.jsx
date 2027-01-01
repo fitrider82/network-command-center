@@ -26,7 +26,7 @@ export default function ScanControl() {
         setError(null)
 
         if (
-          ['completed', 'completed_with_errors']
+          ['completed', 'completed_with_errors', 'failed']
             .includes(data.status) &&
           lastFinished.current !== data.job_id
         ) {
@@ -44,7 +44,7 @@ export default function ScanControl() {
 
     checkStatus()
 
-    const timer = setInterval(checkStatus, 3000)
+    const timer = setInterval(checkStatus, 2000)
 
     return () => {
       active = false
@@ -65,7 +65,7 @@ export default function ScanControl() {
       })
 
       if (!response.ok) {
-        throw new Error('Unable to start scan')
+        throw new Error(`Unable to start scan: HTTP ${response.status}`)
       }
 
       setStatus(await response.json())
@@ -98,11 +98,34 @@ export default function ScanControl() {
         {busy ? 'Scanning...' : 'Scan Now'}
       </button>
 
+      {status.status === 'running' && status.step && (
+        <progress
+          className="scan-progress"
+          value={status.step - 1}
+          max={status.total_steps}
+          aria-label="Scan progress"
+        />
+      )}
+
       {status.message && (
-        <p style={{ marginTop: '16px' }}>
+        <p
+          className={status.status === 'failed' ? 'error' : undefined}
+          style={{ marginTop: '16px' }}
+          role="status"
+        >
+          {status.status === 'running' && status.step &&
+            `Step ${status.step} of ${status.total_steps}: `}
           {status.message}
         </p>
       )}
+
+      {status.results?.map(result => (
+        <p key={result}>{result}</p>
+      ))}
+
+      {status.errors?.map(message => (
+        <p className="error" key={message}>{message}</p>
+      ))}
 
       {status.updated_at && (
         <small>

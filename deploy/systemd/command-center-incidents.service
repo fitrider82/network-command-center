@@ -1,0 +1,9 @@
+[Unit]
+Description=Command Center Incident Evaluation
+
+[Service]
+Type=oneshot
+User=@APP_USER@
+WorkingDirectory=@APP_DIR@
+ExecStart=@APP_DIR@/.venv/bin/python -u -m agent.incidents
+TimeoutStartSec=60

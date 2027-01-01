@@ -22,6 +22,7 @@ body {
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
 }
 
 .brand {
@@ -167,6 +168,52 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.logout-button {
+  width: 100%;
+  margin-top: 24px;
+}
+
+.session-loading {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  color: #94a3b8;
+}
+
+.login-page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 20px;
+}
+
+.login-card {
+  width: min(100%, 390px);
+  padding: 28px;
+  border: 1px solid #263244;
+  border-radius: 14px;
+  background: #111c2e;
+}
+
+.login-card .brand {
+  margin-bottom: 28px;
+}
+
+.login-card p {
+  color: #94a3b8;
+}
+
+.login-card label {
+  display: block;
+  margin: 18px 0 8px;
+}
+
+.login-card button {
+  width: 100%;
+  margin-top: 24px;
+  padding: 12px;
+}
+
 .device-card-heading,
 .device-actions {
   display: flex;
@@ -199,9 +246,163 @@ button:disabled {
   color: #34d399;
 }
 
+.warning {
+  background: #3b2f18;
+  color: #fbbf24;
+}
+
 .danger {
   background: #381e28;
   color: #f87171;
+}
+
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.live-health {
+  display: grid;
+  gap: 8px;
+}
+
+.live-health small {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.stale-warning {
+  color: #fbbf24;
+  font-size: 12px;
+}
+
+.scan-progress {
+  display: block;
+  width: min(100%, 320px);
+  margin-top: 16px;
+  accent-color: #38bdf8;
+}
+
+.polling-form {
+  display: grid;
+  gap: 1px;
+  margin-top: 18px;
+  border: 1px solid #263244;
+  border-radius: 9px;
+  background: #263244;
+  overflow: hidden;
+}
+
+.polling-setting {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 16px;
+  background: #0f1929;
+}
+
+.polling-setting > span:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.polling-setting small {
+  color: #94a3b8;
+}
+
+.polling-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.polling-input input {
+  width: 100px;
+}
+
+.polling-form > button {
+  margin: 16px;
+  justify-self: start;
+}
+
+@media (max-width: 500px) {
+  .polling-setting {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+.radar {
+  position: relative;
+  width: min(100%, 420px);
+  aspect-ratio: 1;
+  margin: 24px auto 0;
+  overflow: hidden;
+  border: 1px solid #315c7c;
+  border-radius: 50%;
+  background:
+    linear-gradient(90deg, transparent 49.7%, #1e3a52 50%, transparent 50.3%),
+    linear-gradient(transparent 49.7%, #1e3a52 50%, transparent 50.3%),
+    radial-gradient(circle, #112c3d 0, #0b1524 70%);
+}
+
+.radar-ring {
+  position: absolute;
+  border: 1px solid #25465e;
+  border-radius: 50%;
+  inset: 16.67%;
+}
+
+.ring-two {
+  inset: 33.33%;
+}
+
+.radar-hub {
+  position: absolute;
+  inset: calc(50% - 24px);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid #38bdf8;
+  border-radius: 50%;
+  background: #172b40;
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.radar-node {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #0b1220;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  transition: background 160ms ease, box-shadow 160ms ease;
+}
+
+.radar-node.online {
+  background: #34d399;
+  box-shadow: 0 0 9px #34d399;
+}
+
+.radar-node.offline {
+  background: #f87171;
+  box-shadow: 0 0 9px #f87171;
+}
+
+.radar-node.uncertain {
+  background: #fbbf24;
+}
+
+.radar-node.unknown {
+  background: #94a3b8;
 }
 
 dl {

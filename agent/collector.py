@@ -57,7 +57,6 @@ def main():
         try:
             metrics = collect_metrics()
             save_metrics(metrics)
-            print(f"[{metrics['timestamp']}] Metrics saved.")
 
         except Exception as error:
             print(f"Collection error: {error}")

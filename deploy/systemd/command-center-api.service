@@ -1,0 +1,17 @@
+[Unit]
+Description=Command Center REST API
+Wants=network-online.target command-center.service
+After=network-online.target command-center.service
+
+[Service]
+Type=simple
+User=@APP_USER@
+WorkingDirectory=@APP_DIR@
+# Open SSE streams never end by themselves, so bound shutdown.
+ExecStart=@APP_DIR@/.venv/bin/python -m uvicorn api.main:app --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 3
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

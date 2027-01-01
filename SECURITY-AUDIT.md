@@ -22,7 +22,7 @@ Secret values are intentionally not reproduced in this report.
 | Severity | Finding | Remediation |
 |---|---|---|
 | High | Local SQLite data contained a detailed device inventory, MAC addresses, private addresses, topology, incidents, and speed-test history. | Added root ignore rules for runtime databases and the complete `data/` directory. Restricted the local data directory and database files. |
-| High | Network topology and device endpoints were readable without authentication. | Added fail-closed HTTP Basic authentication to all data and control endpoints; `/api/health` remains the only unauthenticated endpoint. |
+| High | Network topology and device endpoints were readable without authentication. | Added fail-closed 30-day cookie sessions, an HTTPS login form, and authentication to all data and control endpoints; `/api/health` and the login/session bootstrap endpoints remain intentionally unauthenticated as appropriate. |
 | Medium | Network scan, speed test, and device update endpoints had no cross-site request protection. | Added a required custom mutation header and configured all dashboard mutation requests to send it. |
 | Medium | A private LAN subnet and interface were hardcoded. | Centralized network settings in ignored `.env` configuration with a reserved documentation subnet in `.env.example`. |
 | Medium | Unreachable local Git blobs included one personal-path/Tailscale reference and one blob with secret-like assignments. | Verified that none were reachable or staged, then pruned the unreachable object store with owner approval. No values are reproduced here. |

@@ -1,0 +1,9 @@
+[Unit]
+Description=Schedule Network Incident Evaluation
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60sec
+
+[Install]
+WantedBy=timers.target

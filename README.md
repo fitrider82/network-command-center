@@ -11,10 +11,15 @@ contains private network information and must remain local.
 
 - Physical, network, and application-layer health metrics
 - Configurable primary, secondary, gateway, and DNS probes
-- ARP-based LAN discovery and device classification
-- Per-device latency history and configurable monitoring
+- ARP-based LAN discovery and device classification every 30 seconds
+- Bounded, concurrent single-packet live device probes every 3 seconds
+- Authenticated Server-Sent Events with automatic reconnect and polling fallback
+- Fresh ARP evidence, three-probe failure hysteresis, and live stale-data health
+- Per-device latency history aggregated from live probes every 60 seconds
 - Incident detection for repeated gateway, internet, DNS, and device failures
 - On-demand network scans and speed tests
+- Configurable category-based device and internet endpoint polling intervals
+- A Settings page for persisting category polling profiles without a restart
 - SQLite-backed history with responsive React visualizations
 - Fail-closed administrator authentication and protected mutation endpoints
 
@@ -31,13 +36,15 @@ documentation network `192.0.2.0/24`.
 
 ```mermaid
 flowchart LR
-    Collector[Metrics Collector] --> DB[(Local SQLite Database)]
-    Scanner[Network Scanner] --> DB
-    Monitor[Device Monitor] --> DB
+    Collector[Metrics Collector] --> DB[(Local SQLite History)]
+    Monitor[Independent Monitor Service] --> Live[Private Atomic Live Snapshot]
+    Monitor -->|60-second aggregates| DB
+    Monitor -->|Independent 30-second discovery| DB
     Incident[Incident Evaluator] --> DB
     Speed[Speed Test Worker] --> DB
     API[FastAPI Service] --> DB
-    Browser[React Dashboard] -->|Authenticated HTTP| API
+    API --> Live
+    Browser[React Dashboard] -->|Authenticated HTTP + SSE| API
 ```
 
 | Component | Responsibility |
@@ -57,17 +64,21 @@ flowchart LR
 
 ## Security Model
 
-- All sensitive API routes require HTTP Basic administrator credentials.
+- All sensitive API routes require an authenticated 30-day session cookie.
+- Sign-in uses a mobile-friendly form suitable for iOS Password AutoFill.
+- Session cookies are host-only, HTTPS-only, HTTP-only, and `SameSite=Strict`.
 - `/api/health` is intentionally limited to a liveness response and record count.
+- SSE at `/api/events` uses the same fail-closed administrator authentication.
 - Every state-changing request requires the custom
   `X-Command-Center-Request: 1` header.
 - The API should bind to `127.0.0.1` and sit behind HTTPS plus an
   access-controlled reverse proxy.
 - Do not expose the API directly to the internet.
-- Runtime inventory, database contents, credentials, status files, logs, and
+- Runtime inventory, database contents, live snapshots, credentials, status files, logs, and
   local service configuration are excluded by `.gitignore`.
 
-Basic authentication must be transported over TLS outside local development.
+Session login must be transported over TLS. The API sets `Secure` cookies;
+plain HTTP development must not be used to test login persistence.
 
 ## Raspberry Pi Installation
 
@@ -115,10 +126,25 @@ Replace the documented placeholders. At minimum, configure:
 - `NCCC_DNS_TEST_DOMAIN`
 - `NCCC_ADMIN_USERNAME`
 - `NCCC_ADMIN_PASSWORD`
+- `NCCC_SESSION_SECRET`
 - executable paths used by the installed tools
 
-Generate a unique long password rather than using a personal or reused
-password. Never commit `.env`.
+Live monitoring defaults are tuned for a small Raspberry Pi LAN:
+
+- `NCCC_MONITOR_INTERVAL_SECONDS=3`
+- `NCCC_MONITOR_PROBE_TIMEOUT_SECONDS=1`
+- `NCCC_MONITOR_MAX_CONCURRENCY=32`
+- `NCCC_MONITOR_FAILURE_THRESHOLD=3`
+- `NCCC_DISCOVERY_INTERVAL_SECONDS=30`
+- `NCCC_HISTORY_AGGREGATION_SECONDS=60`
+
+Concurrency is bounded by `NCCC_MONITOR_MAX_CONCURRENCY`; increase it only
+after measuring subprocess and CPU pressure on the target Pi. A probe cycle
+never overlaps the next cycle.
+
+Generate unique long values for the password and session secret rather than
+using personal or reused values. Changing either invalidates existing sessions.
+Never commit `.env`.
 
 ### 4. Initialize runtime data
 
@@ -131,9 +157,16 @@ The collector runs continuously. Stop it after verifying collection when
 using a process supervisor. Runtime files are created under the ignored
 `data/` directory.
 
-`arp-scan` normally requires elevated privileges. Grant the service account
-only the exact approved command needed for discovery; do not grant unrestricted
-passwordless sudo.
+Discovery runs `sudo -n arp-scan`, so the service account needs exactly that
+one command, for your interface, without a password (edit with `visudo`):
+
+```text
+<service-user> ALL=(root) NOPASSWD: /usr/sbin/arp-scan --interface\=eth0 --localnet
+```
+
+Set `NCCC_ARP_SCAN_BINARY` to the same path. Do not grant unrestricted
+passwordless sudo. Without a correct `NCCC_NETWORK_CIDR`, devices are reported
+as "outside NCCC_NETWORK_CIDR" and are not probed.
 
 ### 5. Start the API
 
@@ -158,17 +191,49 @@ and restrict access to trusted administrators.
 
 ## Raspberry Pi Services
 
-Run the API and collector as dedicated non-login service accounts through
-systemd, `EnvironmentFile=/opt/network-command-center/.env`, and a hardened
-working directory. A timer may run the manual-scan worker:
+[`deploy/install.sh`](deploy/install.sh) renders the units in
+[`deploy/systemd/`](deploy/systemd) for the current checkout and its owner (or
+the user given as an argument), then enables and restarts them. Create `.env`
+first, and run it again after pulling new code:
 
 ```bash
-.venv/bin/python -m agent.manual_scan
+cd dashboard && npm ci && npm run build && cd ..
+sudo sh deploy/install.sh
 ```
 
-The API queues a manual scan; the worker performs collection, discovery, and
-selected-device checks. Keep the worker separate from the web process so a
-network operation cannot be triggered directly by the HTTP server's privileges.
+Then copy `dashboard/dist/` to your web server's document root.
+
+| Unit | Runs |
+|---|---|
+| `command-center-api.service` | API and SSE stream |
+| `command-center.service` | Metrics collector |
+| `command-center-device-monitor.service` | Continuous live monitoring |
+| `command-center-manual-scan.path` | One manual scan when the API requests it |
+| `command-center-scan.timer` | Fallback discovery every 5 minutes |
+| `command-center-incidents.timer` | Incident evaluation every minute |
+
+Every unit starts Python with `-m` from the checkout. Running `agent/*.py` by
+path fails to import the `agent` package.
+
+Live probe state is written atomically to the private
+`data/live-monitor.json` snapshot and is not stored per probe in SQLite.
+Only one aggregate row per monitored device is committed every 60 seconds by
+default. The browser receives changed snapshots over SSE. If the stream fails
+it reconnects, and polls every monitoring interval until it does.
+
+A manual scan collects metrics, discovers devices and checks each monitored
+device once, without pausing the live monitor. It is limited to
+`NCCC_MANUAL_SCAN_TIMEOUT_SECONDS` (default 240; the unit's own limit is 300).
+A job whose worker died or never started is marked failed automatically.
+
+### Troubleshooting
+
+```bash
+systemctl status 'command-center*'
+journalctl -u command-center-device-monitor -u command-center-manual-scan
+```
+
+The dashboard sidebar lists monitor, discovery and probe errors.
 
 ## Local Development
 
@@ -210,3 +275,14 @@ that no runtime database, local configuration, generated output, or real
 dashboard screenshot is staged.
 
 The repository has not been pushed as part of this preparation.
+
+## Storage and Data Retention
+
+- Full-resolution measurements retained for at least 15 minutes.
+- Five-minute historical aggregates retained for 7 days.
+- Resolved incidents retained for 90 days.
+- Automatic SQLite maintenance every 5 minutes.
+- Live polling and incident detection remain unchanged.
+- Routine successful collection logging is disabled.
+
+Local HTTP authentication requires an explicitly configured NCCC_HTTP_COOKIE_SUBNET environment variable. HTTPS is recommended and secure cookies are enabled by default.

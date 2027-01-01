@@ -9,24 +9,153 @@ import {
   ResponsiveContainer, CartesianGrid, Legend
 } from 'recharts'
 
+import useLiveMonitoring from './useLiveMonitoring.js'
+
 import ScanControl from './ScanControl.jsx'
 
 import SpeedTest from './SpeedTest.jsx'
+import LoginForm from './LoginForm.jsx'
 
 const CATEGORIES = [
-  'Uncategorized', 'Network', 'Computer',
-  'Mobile', 'Server', 'Smart Home',
-  'Camera', 'Printer', 'Media', 'Other'
+  'Uncategorized', 'Network', 'Gateway / Router',
+  'Internet Endpoint', 'Access Point', 'Computer',
+  'Mobile', 'Server', 'NAS', 'Smart Home', 'IoT',
+  'Wired Camera', 'Camera', 'Battery Camera',
+  'Printer', 'Media', 'Other'
 ]
 
 async function request(url, options = {}) {
-  const response = await fetch(url, options)
+  const response = await fetch(url, {
+    credentials: 'same-origin',
+    ...options
+  })
 
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${url}`)
+    if (response.status === 401) {
+      window.dispatchEvent(new Event('command-center-auth-required'))
+    }
+
+    const body = await response.json().catch(() => null)
+    const detail = typeof body?.detail === 'string'
+      ? ` · ${body.detail}` : ''
+
+    throw new Error(`HTTP ${response.status}: ${url}${detail}`)
   }
 
   return response.json()
+}
+
+function PollingSettings() {
+  const [settings, setSettings] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let active = true
+
+    request('/api/settings/polling')
+      .then(result => {
+        if (active) setSettings(result)
+      })
+      .catch(requestError => {
+        if (active) setError(requestError.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  function changeInterval(category, value) {
+    setSettings(current => ({
+      ...current,
+      intervals: {
+        ...current.intervals,
+        [category]: value === '' ? '' : Number(value)
+      }
+    }))
+    setMessage(null)
+  }
+
+  async function save(event) {
+    event.preventDefault()
+    setSaving(true)
+    setError(null)
+    setMessage(null)
+
+    try {
+      const result = await request('/api/settings/polling', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Command-Center-Request': '1'
+        },
+        body: JSON.stringify({ intervals: settings.intervals })
+      })
+
+      setSettings(result)
+      setMessage('Polling intervals saved. Devices update automatically.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="page-heading">
+        <h1>Settings</h1>
+        <p>Configure ICMP polling by device category</p>
+      </div>
+
+      <section className="panel">
+        <h2>Device Polling Intervals</h2>
+        <p>
+          Live dashboard updates continue independently of probe timing.
+          A device becomes unreachable after three consecutive missed probes.
+        </p>
+
+        {!settings ? (
+          <p>Loading polling settings...</p>
+        ) : (
+          <form onSubmit={save} className="polling-form">
+            {Object.entries(settings.intervals).map(([category, interval]) => (
+              <label className="polling-setting" key={category}>
+                <span>
+                  <strong>{category}</strong>
+                  <small>Default: {settings.defaults[category]} seconds</small>
+                </span>
+                <span className="polling-input">
+                  <input
+                    type="number"
+                    min="1"
+                    max="86400"
+                    step="1"
+                    required
+                    value={interval}
+                    disabled={saving}
+                    onChange={event =>
+                      changeInterval(category, event.target.value)
+                    }
+                  />
+                  <span>seconds</span>
+                </span>
+              </label>
+            ))}
+
+            <button type="submit" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Polling Intervals'}
+            </button>
+          </form>
+        )}
+
+        {message && <p className="success">{message}</p>}
+        {error && <p className="error">{error}</p>}
+      </section>
+    </>
+  )
 }
 
 function formatTime(timestamp) {
@@ -46,21 +175,27 @@ function recentlySeen(device) {
 
 function probeStatus(device) {
   if (!device.monitor_enabled) return 'Not monitored'
-  if (!device.last_checked) return 'Awaiting check'
+  if (device.stale) return 'Stale data'
+  if (device.status === 'unreachable') return 'Unreachable'
+  if (device.status === 'missed_response') return 'Missed response'
+  if (!device.last_checked) return 'Unknown'
   if (device.checked_ip !== device.ip) return 'IP changed'
-
-  if (
-    Date.now() -
-    new Date(device.last_checked).getTime() > 300000
-  ) {
-    return 'Stale measurement'
+  if (device.status === 'reachable' && device.evidence === 'arp') {
+    return 'Reachable via ARP'
   }
-
+  if (device.status === 'reachable') return 'Responding'
   if (device.check_error) return 'Check error'
+  return 'Unknown'
+}
 
-  return device.icmp_reachable === 1
-    ? 'Responding'
-    : 'No ICMP response'
+function historyResponse(row) {
+  if (row.error) return 'Check error'
+  if (row.status === 'missed_response') return 'Missed response'
+  if (row.status === 'unreachable') return 'Unreachable'
+  if (row.status === 'unknown') return 'Unknown'
+  if (row.evidence === 'arp') return 'Reachable via ARP'
+  // Rows recorded before live monitoring have only the reachable flag.
+  return row.reachable ? 'Responding' : 'No ICMP response'
 }
 
 function withTimeLabel(rows) {
@@ -102,8 +237,12 @@ function StatusBadge({ device }) {
   const status = probeStatus(device)
 
   const color =
-    status === 'Responding' ? 'success' :
-    status === 'No ICMP response' ? 'danger' :
+    status === 'Responding' ||
+    status === 'Reachable via ARP' ? 'success' :
+    status === 'Unreachable' ||
+    status === 'Check error' ? 'danger' :
+    status === 'Missed response' ||
+    status === 'Stale data' ? 'warning' :
     'neutral'
 
   return (
@@ -113,10 +252,66 @@ function StatusBadge({ device }) {
   )
 }
 
-function Overview({ latest, history, devices }) {
+function NetworkRadar({ devices, live }) {
+  return (
+    <section className="panel radar-panel">
+      <div className="panel-heading">
+        <div>
+          <h2>Network Radar</h2>
+          <p>Live reachability from bounded single-packet probes</p>
+        </div>
+        <span className={`status ${live ? 'success' : 'warning'}`}>
+          {live ? 'LIVE' : 'NOT LIVE'}
+        </span>
+      </div>
+
+      <div className="radar">
+        <div className="radar-ring ring-one" />
+        <div className="radar-ring ring-two" />
+        <div className="radar-hub">LAN</div>
+        {devices.map((device, index) => {
+          const hash = [...device.mac].reduce(
+            (total, character) => total + character.charCodeAt(0),
+            0
+          )
+          const angle = (hash * 137.5 + index * 11) % 360
+          const radius = 25 + (hash % 20)
+          const radians = angle * Math.PI / 180
+          const status = probeStatus(device)
+          const className =
+            status === 'Responding' ||
+            status === 'Reachable via ARP' ? 'online' :
+            status === 'Unreachable' ? 'offline' :
+            status === 'Missed response' ||
+            status === 'Stale data' ? 'uncertain' :
+            'unknown'
+
+          return (
+            <Link
+              key={device.mac}
+              className={`radar-node ${className}`}
+              to={`/devices/${encodeURIComponent(device.mac)}`}
+              title={`${device.name || device.ip}: ${status}`}
+              style={{
+                left: `${50 + Math.sin(radians) * radius}%`,
+                top: `${50 - Math.cos(radians) * radius}%`
+              }}
+              aria-label={`${device.name || device.ip}: ${status}`}
+            />
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function Overview({
+  latest, history, devices, live, monitoring
+}) {
   const monitoredCount = devices.filter(
     device => device.monitor_enabled
   ).length
+  const primary = monitoring?.endpoints?.primary || latest?.primary
 
   return (
     <>
@@ -135,11 +330,12 @@ function Overview({ latest, history, devices }) {
           unit="ms" layer="L3 · Network" />
 
         <MetricCard label="Primary Latency"
-          value={milliseconds(latest?.primary?.avg_ms)}
+          value={primary?.reachable
+            ? milliseconds(primary?.avg_ms) : '—'}
           unit="ms" layer="L3 · Network" />
 
         <MetricCard label="Packet Loss"
-          value={latest?.primary?.packet_loss_pct}
+          value={primary?.packet_loss_pct}
           unit="%" layer="L3 · Network" />
 
         <MetricCard label="DNS Resolution"
@@ -158,6 +354,8 @@ function Overview({ latest, history, devices }) {
           value={monitoredCount}
           unit="devices" layer="L3 · ICMP" />
       </section>
+
+      <NetworkRadar devices={devices} live={live} />
 
       <section className="panel">
         <h2>Latency History</h2>
@@ -196,7 +394,9 @@ function Overview({ latest, history, devices }) {
   )
 }
 
-function Devices({ devices, onToggle, busy }) {
+function Devices({
+  devices, onToggle, busy
+}) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
 
@@ -271,10 +471,17 @@ function Devices({ devices, onToggle, busy }) {
 
               <dt>Latency</dt>
               <dd>
-                {probeStatus(device) === 'Responding'
+                {!device.stale && device.evidence === 'icmp' &&
+                  device.latency_ms != null
                   ? `${milliseconds(device.latency_ms)} ms`
                   : '—'}
               </dd>
+
+              <dt>Last Checked</dt>
+              <dd>{formatTime(device.last_checked)}</dd>
+
+              <dt>Evidence</dt>
+              <dd>{device.evidence?.toUpperCase() || 'None'}</dd>
 
               <dt>Last Seen</dt>
               <dd>{formatTime(device.last_seen)}</dd>
@@ -381,14 +588,13 @@ function DeviceDetails({
 
       <section className="metrics">
         <MetricCard label="Latency"
-          value={probeStatus(device) === 'Responding'
+          value={!device.stale && device.evidence === 'icmp' &&
+            device.latency_ms != null
             ? milliseconds(device.latency_ms) : '—'}
           unit="ms" layer="L3 · ICMP" />
 
         <MetricCard label="Packet Loss"
-          value={probeStatus(device) === 'Responding' ||
-            probeStatus(device) === 'No ICMP response'
-              ? device.packet_loss_pct : null}
+          value={device.packet_loss_pct}
           unit="%" layer="L3 · ICMP" />
 
         <MetricCard label="Stored Checks"
@@ -400,6 +606,17 @@ function DeviceDetails({
         <h2>Device Configuration</h2>
 
         <StatusBadge device={device} />
+
+        {device.stale && (
+          <p className="stale-warning">
+            No new measurement since {formatTime(device.last_checked)}.
+            Check the live monitor service.
+          </p>
+        )}
+
+        {device.check_error && (
+          <p className="error">{device.check_error}</p>
+        )}
 
         <dl>
           <dt>MAC Address</dt>
@@ -416,6 +633,9 @@ function DeviceDetails({
 
           <dt>Last Checked</dt>
           <dd>{formatTime(device.last_checked)}</dd>
+
+          <dt>Monitoring Evidence</dt>
+          <dd>{device.evidence?.toUpperCase() || 'None'}</dd>
         </dl>
 
         <div className="device-actions">
@@ -493,7 +713,9 @@ function DeviceDetails({
         ) : (
           <>
             <p>
-              {history.filter(row => row.reachable === 1).length}
+              {history.filter(
+                row => row.reachable === 1 && row.evidence !== 'arp'
+              ).length}
               {' of '}
               {history.length}
               {' checks returned an ICMP response.'}
@@ -541,9 +763,7 @@ function DeviceDetails({
                       <td>{milliseconds(row.avg_ms)} ms</td>
                       <td>{row.packet_loss_pct ?? '—'}%</td>
                       <td>
-                        {row.error ? 'Check error' :
-                          row.reachable ? 'Responding' :
-                          'No ICMP response'}
+                        {historyResponse(row)}
                       </td>
                     </tr>
                   ))}
@@ -577,7 +797,7 @@ function DeviceRoute({ devices, loaded, ...props }) {
   )
 }
 
-function CommandCenter() {
+function CommandCenter({ onLogout }) {
   const [latest, setLatest] = useState(null)
   const [history, setHistory] = useState([])
   const [devices, setDevices] = useState([])
@@ -585,7 +805,9 @@ function CommandCenter() {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(null)
   const [monitorError, setMonitorError] = useState(null)
-  const [lastRefresh, setLastRefresh] = useState(() => Date.now())
+  const {
+    monitoring, connected, pollError, serverNow
+  } = useLiveMonitoring(setDevices)
 
   useEffect(() => {
     let active = true
@@ -606,7 +828,6 @@ function CommandCenter() {
         setDevices(deviceData)
         setLoaded(true)
         setError(null)
-        setLastRefresh(Date.now())
 
       } catch (err) {
         if (active) setError(err.message)
@@ -614,7 +835,7 @@ function CommandCenter() {
     }
 
     load()
-    const timer = setInterval(load, 15000)
+    const timer = setInterval(load, 60000)
     window.addEventListener('command-center-refresh', load)
 
     return () => {
@@ -663,11 +884,30 @@ function CommandCenter() {
 
   const healthy = !error && latest &&
     latest.gateway?.reachable &&
-    latest.primary?.reachable &&
-    latest.secondary?.reachable &&
+    (monitoring?.endpoints?.primary?.reachable ??
+      latest.primary?.reachable) &&
+    (monitoring?.endpoints?.secondary?.reachable ??
+      latest.secondary?.reachable) &&
     latest.dns?.resolved &&
-    lastRefresh -
+    serverNow -
     new Date(latest.timestamp).getTime() < 150000
+
+  const monitoringStaleAfter =
+    (monitoring?.stale_after_seconds || 9) * 1000
+  const monitorStale = Boolean(monitoring) &&
+    (!monitoring.generated_at ||
+      serverNow - Date.parse(monitoring.generated_at) >
+        monitoringStaleAfter)
+  const liveDevices = devices.map(device => ({
+    ...device,
+    stale: Boolean(device.last_checked) &&
+      serverNow - Date.parse(device.last_checked) >
+        (
+          device.stale_after_seconds ??
+          (device.poll_interval_seconds ?? 3) * 3
+        ) * 1000
+  }))
+  const live = connected && Boolean(monitoring) && !monitorStale
 
   return (
     <div className="app-shell">
@@ -680,6 +920,7 @@ function CommandCenter() {
         <nav>
           <NavLink to="/" end>Overview</NavLink>
           <NavLink to="/devices">Devices</NavLink>
+          <NavLink to="/settings">Settings</NavLink>
         </nav>
 
         <div className={
@@ -687,26 +928,60 @@ function CommandCenter() {
         }>
           {healthy ? 'Probes healthy' : 'Check status'}
         </div>
+
+        <div className="live-health">
+          <span className={`status ${live ? 'success' : 'warning'}`}>
+            {live ? 'LIVE' : connected ? 'STALE' : 'RECONNECTING'}
+          </span>
+          <small>
+            {connected ? 'Streaming' : 'Polling'} ·{' '}
+            {monitoring?.health || 'connecting'} ·{' '}
+            {monitoring?.monitored_devices || 0} monitored
+          </small>
+          <small>
+            Last checked: {formatTime(monitoring?.last_cycle_at)}
+          </small>
+          {monitorStale && (
+            <small className="stale-warning">
+              Monitoring data is stale
+            </small>
+          )}
+          {monitoring?.errors?.map(message => (
+            <small className="stale-warning" key={message}>
+              {message}
+            </small>
+          ))}
+        </div>
+
+        <button
+          className="logout-button"
+          type="button"
+          onClick={onLogout}
+        >
+          Sign out
+        </button>
       </aside>
 
       <main className="main-content">
         {error && <p className="error">{error}</p>}
+        {pollError && <p className="error">{pollError}</p>}
         {monitorError && <p className="error">{monitorError}</p>}
 
         <Routes>
           <Route path="/" element={
             <Overview latest={latest}
-              history={history} devices={devices} />
+              history={history} devices={liveDevices}
+              live={live} monitoring={monitoring} />
           } />
 
           <Route path="/devices" element={
-            <Devices devices={devices}
+            <Devices devices={liveDevices}
               onToggle={toggleMonitoring} busy={busy} />
           } />
 
           <Route path="/devices/:mac" element={
             <DeviceRoute
-              devices={devices}
+              devices={liveDevices}
               loaded={loaded}
               onToggle={toggleMonitoring}
               busy={busy}
@@ -714,11 +989,16 @@ function CommandCenter() {
             />
           } />
 
+          <Route path="/settings" element={<PollingSettings />} />
+
           <Route path="*" element={<p>Page not found.</p>} />
         </Routes>
 
         <footer>
           Last network measurement: {formatTime(latest?.timestamp)}
+          {' · '}
+          Last live device check:{' '}
+          {formatTime(monitoring?.last_cycle_at)}
         </footer>
       </main>
     </div>
@@ -726,9 +1006,85 @@ function CommandCenter() {
 }
 
 export default function App() {
+  const [authenticated, setAuthenticated] = useState(null)
+  const [sessionError, setSessionError] = useState(null)
+
+  useEffect(() => {
+    let active = true
+
+    async function restoreSession() {
+      try {
+        const response = await fetch('/api/auth/session', {
+          cache: 'no-store',
+          credentials: 'same-origin'
+        })
+
+        if (active) {
+          setAuthenticated(response.ok)
+
+          if (!response.ok && response.status !== 401) {
+            setSessionError(`Session check failed: HTTP ${response.status}`)
+          }
+        }
+      } catch (error) {
+        if (active) {
+          setAuthenticated(false)
+          setSessionError(error.message)
+        }
+      }
+    }
+
+    function sessionExpired() {
+      setAuthenticated(false)
+    }
+
+    restoreSession()
+    window.addEventListener(
+      'command-center-auth-required',
+      sessionExpired
+    )
+
+    return () => {
+      active = false
+      window.removeEventListener(
+        'command-center-auth-required',
+        sessionExpired
+      )
+    }
+  }, [])
+
+  async function logout() {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-Command-Center-Request': '1'
+        }
+      })
+    } finally {
+      setAuthenticated(false)
+      setSessionError(null)
+    }
+  }
+
+  if (authenticated === null) {
+    return <div className="session-loading">Restoring session...</div>
+  }
+
   return (
     <BrowserRouter>
-      <CommandCenter />
+      {authenticated ? (
+        <CommandCenter onLogout={logout} />
+      ) : (
+        <LoginForm
+          initialError={sessionError}
+          onAuthenticated={() => {
+            setAuthenticated(true)
+            setSessionError(null)
+          }}
+        />
+      )}
     </BrowserRouter>
   )
 }

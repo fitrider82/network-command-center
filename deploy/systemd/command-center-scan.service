@@ -1,0 +1,11 @@
+[Unit]
+Description=Command Center Network Discovery
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@APP_USER@
+WorkingDirectory=@APP_DIR@
+ExecStart=@APP_DIR@/.venv/bin/python -u -m agent.scanner
+TimeoutStartSec=150

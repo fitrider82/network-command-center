@@ -102,6 +102,13 @@ def ping(host):
             "reachable": False,
             "error": "Timeout"
         }
+    except OSError as error:
+        return {
+            "host": host,
+            "reachable": False,
+            "packet_loss_pct": 100.0,
+            "error": f"Probe execution failed: {error}"
+        }
 
     output = result.stdout
 
@@ -122,6 +129,67 @@ def ping(host):
         "avg_ms": float(rtt.group(2)) if rtt else None,
         "max_ms": float(rtt.group(3)) if rtt else None,
         "rtt_deviation_ms": float(rtt.group(4)) if rtt else None
+    }
+
+
+def ping_once(host, timeout_seconds=1):
+    if not host:
+        return {
+            "host": host,
+            "reachable": False,
+            "error": "No target"
+        }
+
+    try:
+        result = subprocess.run(
+            [
+                "ping",
+                "-n",
+                "-c", "1",
+                "-W", str(timeout_seconds),
+                host
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds + 2,
+            env={**os.environ, "LC_ALL": "C"}
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "host": host,
+            "reachable": False,
+            "packet_loss_pct": 100.0,
+            "error": "Timeout"
+        }
+    except OSError as error:
+        return {
+            "host": host,
+            "reachable": False,
+            "packet_loss_pct": 100.0,
+            "error": f"Probe execution failed: {error}"
+        }
+
+    # Exit status 1 is an ordinary missing reply, not a failed measurement.
+    if result.returncode not in (0, 1):
+        reason = result.stderr.strip() or f"exit status {result.returncode}"
+        return {
+            "host": host,
+            "reachable": False,
+            "error": f"Probe execution failed: {reason}"
+        }
+
+    rtt = re.search(
+        r"time[=<]([\d.]+) ms",
+        result.stdout
+    )
+    reachable = result.returncode == 0 and rtt is not None
+
+    return {
+        "host": host,
+        "reachable": reachable,
+        "packet_loss_pct": 0.0 if reachable else 100.0,
+        "avg_ms": float(rtt.group(1)) if rtt else None,
+        "error": None
     }
 
 

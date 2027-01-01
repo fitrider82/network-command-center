@@ -61,6 +61,18 @@ def _path_from_environment(name, default):
     return value if value.is_absolute() else PROJECT_ROOT / value
 
 
+def _positive_integer(name, default, minimum=1):
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError as error:
+        raise RuntimeError(f"{name} must be an integer") from error
+
+    if value < minimum:
+        raise RuntimeError(f"{name} must be at least {minimum}")
+
+    return value
+
+
 def get_network():
     value = os.getenv("NCCC_NETWORK_CIDR", "192.0.2.0/24")
 
@@ -75,6 +87,7 @@ DATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
 DATA_DIR.chmod(0o700)
 
 DB_PATH = DATA_DIR / "metrics.db"
+LIVE_STATE_PATH = DATA_DIR / "live-monitor.json"
 NETWORK_INTERFACE = os.getenv("NCCC_NETWORK_INTERFACE", "eth0")
 PRIMARY_PING_TARGET = os.getenv(
     "NCCC_PRIMARY_PING_TARGET",
@@ -85,22 +98,41 @@ SECONDARY_PING_TARGET = os.getenv(
     "example.net"
 )
 DNS_TEST_DOMAIN = os.getenv("NCCC_DNS_TEST_DOMAIN", "example.com")
-ARP_SCAN_BINARY = os.getenv("NCCC_ARP_SCAN_BINARY", "/usr/bin/arp-scan")
+ARP_SCAN_BINARY = os.getenv("NCCC_ARP_SCAN_BINARY", "/usr/sbin/arp-scan")
 SPEEDTEST_BINARY = os.getenv(
     "NCCC_SPEEDTEST_BINARY",
     "/usr/local/bin/speedtest"
 )
 
-try:
-    COLLECTION_INTERVAL_SECONDS = int(
-        os.getenv("NCCC_COLLECTION_INTERVAL_SECONDS", "60")
-    )
-except ValueError as error:
-    raise RuntimeError(
-        "NCCC_COLLECTION_INTERVAL_SECONDS must be an integer"
-    ) from error
-
-if COLLECTION_INTERVAL_SECONDS <= 0:
-    raise RuntimeError(
-        "NCCC_COLLECTION_INTERVAL_SECONDS must be greater than zero"
-    )
+COLLECTION_INTERVAL_SECONDS = _positive_integer(
+    "NCCC_COLLECTION_INTERVAL_SECONDS",
+    60
+)
+MONITOR_INTERVAL_SECONDS = _positive_integer(
+    "NCCC_MONITOR_INTERVAL_SECONDS",
+    3
+)
+MONITOR_PROBE_TIMEOUT_SECONDS = _positive_integer(
+    "NCCC_MONITOR_PROBE_TIMEOUT_SECONDS",
+    1
+)
+MONITOR_MAX_CONCURRENCY = _positive_integer(
+    "NCCC_MONITOR_MAX_CONCURRENCY",
+    32
+)
+MONITOR_FAILURE_THRESHOLD = _positive_integer(
+    "NCCC_MONITOR_FAILURE_THRESHOLD",
+    3
+)
+DISCOVERY_INTERVAL_SECONDS = _positive_integer(
+    "NCCC_DISCOVERY_INTERVAL_SECONDS",
+    30
+)
+HISTORY_AGGREGATION_SECONDS = _positive_integer(
+    "NCCC_HISTORY_AGGREGATION_SECONDS",
+    60
+)
+MANUAL_SCAN_TIMEOUT_SECONDS = _positive_integer(
+    "NCCC_MANUAL_SCAN_TIMEOUT_SECONDS",
+    240
+)

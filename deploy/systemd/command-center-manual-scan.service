@@ -1,0 +1,14 @@
+[Unit]
+Description=Command Center Manual Network Scan
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@APP_USER@
+WorkingDirectory=@APP_DIR@
+# Consume the request before Python starts, so a crashing worker cannot
+# re-trigger the path unit until systemd disables it.
+ExecStartPre=-/usr/bin/rm -f @APP_DIR@/data/manual_scan.request
+ExecStart=@APP_DIR@/.venv/bin/python -u -m agent.manual_scan
+TimeoutStartSec=300
